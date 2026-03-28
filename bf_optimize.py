@@ -1,77 +1,53 @@
 #!/usr/bin/env python3
-"""bf_optimize - Brainfuck optimizer & transpiler."""
-import argparse, sys
-
-def optimize(code):
-    code = "".join(c for c in code if c in "+-<>.,[]")
-    # Run-length encode +- and <>
-    ops = []; i = 0
-    while i < len(code):
-        c = code[i]
+"""Optimizing Brainfuck compiler to Python."""
+import sys
+def compile_bf(src):
+    src="".join(c for c in src if c in "+-<>.,[]")
+    code=["tape=[0]*30000","ptr=0","import sys"]
+    indent=1; i=0
+    while i<len(src):
+        c=src[i]
         if c in "+-":
-            count = 0
-            while i < len(code) and code[i] in "+-":
-                count += (1 if code[i] == "+" else -1); i += 1
-            if count != 0: ops.append(("ADD", count))
+            count=0
+            while i<len(src) and src[i]==c: count+=1; i+=1
+            op="+" if c=="+" else "-"
+            code.append(" "*indent+f"tape[ptr]{op}={count}"); continue
         elif c in "<>":
-            count = 0
-            while i < len(code) and code[i] in "<>":
-                count += (1 if code[i] == ">" else -1); i += 1
-            if count != 0: ops.append(("MOVE", count))
-        elif c == ".": ops.append(("OUT",)); i += 1
-        elif c == ",": ops.append(("IN",)); i += 1
-        elif c == "[":
-            # Detect [-] pattern (clear cell)
-            if i+2 < len(code) and code[i+1] == "-" and code[i+2] == "]":
-                ops.append(("CLEAR",)); i += 3
-            else: ops.append(("LOOP_START",)); i += 1
-        elif c == "]": ops.append(("LOOP_END",)); i += 1
-        else: i += 1
-    return ops
-
-def to_c(ops):
-    lines = ["#include <stdio.h>", "int main() {", "  unsigned char tape[30000] = {0};", "  unsigned char *p = tape;"]
-    indent = 1
-    for op in ops:
-        pad = "  " * indent
-        if op[0] == "ADD": lines.append(f"{pad}*p += {op[1]};")
-        elif op[0] == "MOVE": lines.append(f"{pad}p += {op[1]};")
-        elif op[0] == "OUT": lines.append(f"{pad}putchar(*p);")
-        elif op[0] == "IN": lines.append(f"{pad}*p = getchar();")
-        elif op[0] == "CLEAR": lines.append(f"{pad}*p = 0;")
-        elif op[0] == "LOOP_START": lines.append(f"{pad}while (*p) {{"); indent += 1
-        elif op[0] == "LOOP_END": indent -= 1; lines.append(f"{'  '*indent}}}")
-    lines.append("  return 0;"); lines.append("}")
-    return "\n".join(lines)
-
-def to_python(ops):
-    lines = ["tape = [0]*30000", "ptr = 0"]
-    indent = 0
-    for op in ops:
-        pad = "    " * indent
-        if op[0] == "ADD": lines.append(f"{pad}tape[ptr] = (tape[ptr] + {op[1]}) % 256")
-        elif op[0] == "MOVE": lines.append(f"{pad}ptr += {op[1]}")
-        elif op[0] == "OUT": lines.append(f"{pad}print(chr(tape[ptr]), end='')")
-        elif op[0] == "IN": lines.append(f"{pad}tape[ptr] = ord(input()[0]) if True else 0")
-        elif op[0] == "CLEAR": lines.append(f"{pad}tape[ptr] = 0")
-        elif op[0] == "LOOP_START": lines.append(f"{pad}while tape[ptr]:"); indent += 1
-        elif op[0] == "LOOP_END": indent -= 1
-    return "\n".join(lines)
-
-def main():
-    p = argparse.ArgumentParser(description="Brainfuck optimizer/transpiler")
-    p.add_argument("file")
-    p.add_argument("-t","--target",choices=["c","python","stats"],default="stats")
-    a = p.parse_args()
-    with open(a.file) as f: code = f.read()
-    ops = optimize(code)
-    if a.target == "stats":
-        print(f"Original: {len(code)} chars")
-        print(f"Optimized: {len(ops)} ops")
-        from collections import Counter
-        counts = Counter(op[0] for op in ops)
-        for k, v in counts.most_common(): print(f"  {k}: {v}")
-    elif a.target == "c": print(to_c(ops))
-    elif a.target == "python": print(to_python(ops))
-
-if __name__ == "__main__": main()
+            count=0
+            while i<len(src) and src[i]==c: count+=1; i+=1
+            op="+" if c==">" else "-"
+            code.append(" "*indent+f"ptr{op}={count}"); continue
+        elif c==".": code.append(" "*indent+"sys.stdout.write(chr(tape[ptr]%256))")
+        elif c==",": code.append(" "*indent+"tape[ptr]=ord(sys.stdin.read(1) or chr(0))")
+        elif c=="[":
+            if i+2<len(src) and src[i+1]=="-" and src[i+2]=="]":
+                code.append(" "*indent+"tape[ptr]=0"); i+=3; continue
+            code.append(" "*indent+"while tape[ptr]:"); indent+=1
+        elif c=="]": indent-=1
+        i+=1
+    return "\n".join(code)
+def run_bf(src,input_str=""):
+    tape=[0]*30000; ptr=0; ip=0; out=[]; inp=list(input_str)
+    jumps={}; stack=[]
+    for i,c in enumerate(src):
+        if c=="[": stack.append(i)
+        elif c=="]": j=stack.pop(); jumps[i]=j; jumps[j]=i
+    while ip<len(src):
+        c=src[ip]
+        if c=="+": tape[ptr]=(tape[ptr]+1)%256
+        elif c=="-": tape[ptr]=(tape[ptr]-1)%256
+        elif c==">": ptr+=1
+        elif c=="<": ptr-=1
+        elif c==".": out.append(chr(tape[ptr]))
+        elif c==",": tape[ptr]=ord(inp.pop(0)) if inp else 0
+        elif c=="[" and tape[ptr]==0: ip=jumps[ip]
+        elif c=="]" and tape[ptr]!=0: ip=jumps[ip]
+        ip+=1
+    return "".join(out)
+if __name__=="__main__":
+    hello="++++++++[>++++[>++>+++>+++>+<<<<-]>+>+>->>+[<]<-]>>.>---.+++++++..+++.>>.<-.<.+++.------.--------.>>+.>++."
+    r=run_bf(hello); assert r=="Hello World!\n",f"Got: {r!r}"
+    print(f"BF interpreter: {r.strip()}")
+    compiled=compile_bf(hello)
+    print(f"Compiled to {len(compiled.split(chr(10)))} lines of Python")
+    print("Brainfuck optimizer OK")

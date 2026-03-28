@@ -1,11 +1,13 @@
-# bf-optimize
+# Bf Optimize
 
-Brainfuck optimizer and transpiler to C/Python
+Optimizing Brainfuck compiler to Python.
 
 ## Usage
 
 ```bash
-python3 bf_optimize.py --help
+python3 bf_optimize.py
 ```
 
-Zero dependencies. Python 3.8+.
+## License
+
+MIT
